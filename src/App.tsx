@@ -5,6 +5,8 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import ChangePassword from './ChangePassword';
+import { ref, onValue, set } from 'firebase/database';
+import { database } from './firebase';
 import { 
   Shield, 
   Users, 
@@ -861,15 +863,36 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("summary");
   const [grandWinner, setGrandWinner] = useState<Member | null>(null);
   const lastCelebratedId = useRef<string | null>(null);
-  const [tournamentData, setTournamentData] = useState<TournamentData>(() => {
-    const saved = localStorage.getItem('chuni_tournament_data');
-    if (saved) return JSON.parse(saved);
-    return { groups: [], allMembers: [], bets: [], finalMatches: [] };
-  });
+  const [tournamentData, setTournamentData] = useState<TournamentData>({ groups: [], allMembers: [], bets: [], finalMatches: [] });
+  const [isFirebaseLoaded, setIsFirebaseLoaded] = useState(false);
+  const skipNextFirebasePush = useRef(false);
 
   useEffect(() => {
-    localStorage.setItem('chuni_tournament_data', JSON.stringify(tournamentData));
-  }, [tournamentData]);
+    const dataRef = ref(database, 'chuni_tournament_data');
+    const unsub = onValue(dataRef, (snapshot) => {
+      const data = snapshot.val();
+      if (data) {
+        skipNextFirebasePush.current = true;
+        setTournamentData({
+          groups: data.groups || [],
+          allMembers: data.allMembers || [],
+          bets: data.bets || [],
+          finalMatches: data.finalMatches || []
+        });
+      }
+      setIsFirebaseLoaded(true);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!isFirebaseLoaded) return;
+    if (skipNextFirebasePush.current) {
+      skipNextFirebasePush.current = false;
+      return;
+    }
+    set(ref(database, 'chuni_tournament_data'), tournamentData);
+  }, [tournamentData, isFirebaseLoaded]);
 
   // Sync Finals
   useEffect(() => {
